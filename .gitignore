@@ -1,0 +1,25 @@
+# Environment files may contain API keys and other local secrets.
+.env
+.env.*
+!.env.example
+!**/.env.example
+
+# Python virtual environments, bytecode, and local tool caches.
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+
+# Local vector stores and workflow checkpoint databases.
+.chroma/
+.checkpoints.sqlite*
+
+# JavaScript dependencies.
+node_modules/
+
+# macOS metadata.
+.DS_Store

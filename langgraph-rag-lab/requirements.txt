@@ -1,0 +1,5 @@
+langgraph>=1.0,<2
+langchain-openai>=1.0,<2
+chromadb>=1.0,<2
+openai>=1.30,<3
+python-dotenv>=1.0,<2

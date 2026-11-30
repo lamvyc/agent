@@ -81,14 +81,48 @@ python rag.py reset
 - `ingest`：将文本、向量和 metadata upsert 到 Chroma。
 - `query`：向量查询，显示 Top-K 和距离，再可选调用 LLM。
 
-## 实验建议
+## 实验时具体观察什么
 
-1. 先用 `--retrieve-only` 观察结果，再运行完整问答。
-2. 将 chunk-size 改小或调大，对比边界、命中内容和 distance。
-3. 对同一问题比较不同 top-k；看更多结果是否补足答案，还是带来噪声。
-4. 使用 `--filter topic=...` 比较有无 filter 时的召回变化。
-5. 问一个文档没有答案的问题，观察模型能否承认资料不足。
-6. 比较关键词、缩写、数字问题和语义改写问题，思考何时需要混合检索。
+先记住这条数据流，之后每个命令都在观察其中一段：
+
+```text
+Markdown 文档
+  -> 切成多个 Chunk
+  -> 每个 Chunk 生成一个向量并连同 metadata 存入 Chroma
+  -> 问题也生成向量
+  -> Chroma 取最相近的 Top-K Chunk
+  -> LLM 阅读这些 Chunk 并组织答案
+```
+
+| 操作 | 观察什么 | 你应该发现什么 |
+| --- | --- | --- |
+| `ingest` | 输出的文档数和 chunk 数；之后查询显示的 `source`、`chunk` | 数据库里是一条条可单独检索的片段，不是整份文档；来源和序号通过 metadata 保留 |
+| 带 `--retrieve-only` 查询 | Top-K 的文本、来源、片段序号和 distance | 先判断这些片段是否真的包含答案。distance 越小只表示向量更接近，不代表内容正确或一定能回答问题 |
+| 同一问题分别用 `--top-k 1` 和 `--top-k 5` | 结果数量、后来增加的片段是否补充答案或引入无关内容 | Top-K 控制“取几条”，不是“相似度必须超过多少”的门槛；更多结果不一定更好 |
+| 同一问题分别不加 filter、加 `--filter topic=rag` | 返回的来源和主题有没有变化；有没有结果变少或消失 | Filter 先按 metadata 限定候选范围，再在范围内做相似度检索；它不会让向量变得更准确 |
+| 去掉 `--retrieve-only` | 检索结果后出现的 `LLM 回答`，以及回答中的 `[S1]` 引用 | 这一步才额外调用聊天模型。逐条对照 S1、S2：答案是否能从被引用的原文推出，有没有补充原文没有的信息 |
+| 改 `--chunk-size` 后重新入库，再问同一个问题 | chunk 数量、片段边界和命中的文本范围 | chunk 小会让证据更聚焦，也可能切断上下文；chunk 大会保留更多上下文，也可能混入无关内容。改切分参数前先 `reset`，避免旧片段残留 |
+| 问文档中没有答案的问题 | 检索是否仍返回相似片段；LLM 是否明确说资料不足 | 向量检索总会尽量找相近内容，所以“有检索结果”不等于“资料里有答案”；最终回答仍要核对证据 |
+
+推荐按这个顺序做一轮最小对照：
+
+```bash
+# 1. 只观察检索证据
+python rag.py query "为什么需要把文档切成 chunk？" --top-k 3 --retrieve-only
+
+# 2. 同一问题增加候选数量，观察新增内容
+python rag.py query "为什么需要把文档切成 chunk？" --top-k 5 --retrieve-only
+
+# 3. 对照 metadata filter 的影响
+python rag.py query "为什么需要把文档切成 chunk？" --top-k 3 --retrieve-only --filter topic=rag
+
+# 4. 最后才让 LLM 基于检索结果回答，并核对引用
+python rag.py query "为什么需要把文档切成 chunk？" --top-k 3
+```
+
+注意：`--retrieve-only` 只跳过最后的聊天模型调用。问题仍要调用 Embedding API，才能把问题向量拿去 Chroma 检索。
+
+每次对照尽量只改变一个条件，并记录“问题、参数、命中的片段、我的判断”。不要只盯着 distance 数字；重点是命中的原文能否支持答案，以及参数变化如何改变这些证据。
 
 ## 关键概念速记
 

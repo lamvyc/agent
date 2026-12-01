@@ -31,6 +31,7 @@ from typing_extensions import TypedDict
 
 ROOT = Path(__file__).resolve().parent
 CHECKPOINT_DB = ROOT / ".checkpoints.sqlite"
+_OPENCODE_SESSION_ID: str | None = None
 
 
 class WorkflowState(TypedDict, total=False):
@@ -65,9 +66,19 @@ def load_settings() -> None:
 
 def get_model() -> ChatOpenAI:
     load_settings()
+    base_url = os.getenv("OPENAI_BASE_URL") or os.getenv("OPENAI_API_BASE", "")
+    headers = None
+    if "opencode.ai/inference/go" in base_url:
+        global _OPENCODE_SESSION_ID
+        _OPENCODE_SESSION_ID = os.getenv("OPENCODE_SESSION_ID") or _OPENCODE_SESSION_ID or uuid.uuid4().hex
+        headers = {
+            "x-opencode-session": _OPENCODE_SESSION_ID,
+            "User-Agent": "langgraph-lab/1.0",
+        }
     return ChatOpenAI(
         model=os.getenv("OPENAI_CHAT_MODEL", "gpt-4o-mini"),
         temperature=0,
+        default_headers=headers,
     )
 
 

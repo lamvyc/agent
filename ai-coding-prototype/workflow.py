@@ -31,6 +31,7 @@ CHECKPOINT_DB = ROOT / ".checkpoints.sqlite"
 ALLOWED_READ = {"todo_app.py", "tests/test_todo_app.py"}
 ALLOWED_WRITE = {"todo_app.py"}
 DOCKER_IMAGE = "python:3.12-slim"
+_OPENCODE_SESSION_ID: str | None = None
 
 
 class RequirementsSpec(BaseModel):
@@ -68,7 +69,20 @@ def load_settings() -> None:
 
 def model() -> ChatOpenAI:
     load_settings()
-    return ChatOpenAI(model=os.getenv("OPENAI_CHAT_MODEL", "gpt-4o-mini"), temperature=0)
+    base_url = os.getenv("OPENAI_BASE_URL") or os.getenv("OPENAI_API_BASE", "")
+    headers = None
+    if "opencode.ai/inference/go" in base_url:
+        global _OPENCODE_SESSION_ID
+        _OPENCODE_SESSION_ID = os.getenv("OPENCODE_SESSION_ID") or _OPENCODE_SESSION_ID or uuid.uuid4().hex
+        headers = {
+            "x-opencode-session": _OPENCODE_SESSION_ID,
+            "User-Agent": "ai-coding-prototype/1.0",
+        }
+    return ChatOpenAI(
+        model=os.getenv("OPENAI_CHAT_MODEL", "gpt-4o-mini"),
+        temperature=0,
+        default_headers=headers,
+    )
 
 
 def checked_path(relative: str, allowed: set[str]) -> Path:

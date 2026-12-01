@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,7 @@ ROOT = Path(__file__).resolve().parent
 RAG_LAB_DIR = ROOT.parent / "rag-vector-lab"
 DB_DIR = RAG_LAB_DIR / ".chroma"
 COLLECTION_NAME = "technical_docs"
+_OPENCODE_SESSION_ID: str | None = None
 
 
 class State(TypedDict, total=False):
@@ -97,7 +99,20 @@ def answer_node(state: State) -> dict[str, Any]:
         for i, doc in enumerate(state["retrieved_docs"], start=1)
     )
     load_settings()
-    model = ChatOpenAI(model=os.getenv("OPENAI_CHAT_MODEL", "gpt-4o-mini"), temperature=0)
+    base_url = os.getenv("OPENAI_BASE_URL") or os.getenv("OPENAI_API_BASE", "")
+    headers = None
+    if "opencode.ai/inference/go" in base_url:
+        global _OPENCODE_SESSION_ID
+        _OPENCODE_SESSION_ID = os.getenv("OPENCODE_SESSION_ID") or _OPENCODE_SESSION_ID or uuid.uuid4().hex
+        headers = {
+            "x-opencode-session": _OPENCODE_SESSION_ID,
+            "User-Agent": "langgraph-rag-lab/1.0",
+        }
+    model = ChatOpenAI(
+        model=os.getenv("OPENAI_CHAT_MODEL", "gpt-4o-mini"),
+        temperature=0,
+        default_headers=headers,
+    )
     response = model.invoke([
         ("system", "只根据给定资料回答。资料不足时明确说明，不要补造。关键结论标注 [S1] 等来源编号。\n\n资料：\n{context}".format(context=context)),
         ("human", state["question"]),

@@ -16,6 +16,7 @@ import argparse
 import json
 import os
 import sys
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +32,7 @@ ROOT = Path(__file__).resolve().parent
 RAG_LAB_DIR = ROOT.parent / "rag-vector-lab"
 CHROMA_DIR = RAG_LAB_DIR / ".chroma"
 COLLECTION_NAME = "technical_docs"
+_OPENCODE_SESSION_ID: str | None = None
 
 
 def load_settings() -> None:
@@ -43,9 +45,22 @@ def load_settings() -> None:
 
 def get_model() -> ChatOpenAI:
     load_settings()
+    base_url = os.getenv("OPENAI_BASE_URL") or os.getenv("OPENAI_API_BASE", "")
+    # OpenCode Go requires a stable session header for coding-agent chat requests.
+    # This CLI invocation is one conversation; a caller that resumes a conversation
+    # across processes can set OPENCODE_SESSION_ID to reuse its session ID.
+    default_headers = None
+    if "opencode.ai/inference/go" in base_url:
+        global _OPENCODE_SESSION_ID
+        _OPENCODE_SESSION_ID = os.getenv("OPENCODE_SESSION_ID") or _OPENCODE_SESSION_ID or uuid.uuid4().hex
+        default_headers = {
+            "x-opencode-session": _OPENCODE_SESSION_ID,
+            "User-Agent": "langchain-lab/1.0",
+        }
     return ChatOpenAI(
         model=os.getenv("OPENAI_CHAT_MODEL", "gpt-4o-mini"),
         temperature=0,
+        default_headers=default_headers,
     )
 
 

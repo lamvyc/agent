@@ -5,12 +5,15 @@ import argparse
 import operator
 import os
 import sys
+import uuid
 from typing import Annotated, Any, Literal
 
 from dotenv import load_dotenv
 from langchain_openai import ChatOpenAI
 from langgraph.graph import END, START, StateGraph
 from typing_extensions import TypedDict
+
+_OPENCODE_SESSION_ID: str | None = None
 
 
 class State(TypedDict, total=False):
@@ -27,7 +30,20 @@ def model() -> ChatOpenAI:
     load_dotenv()
     if not os.getenv("OPENAI_API_KEY") or os.getenv("OPENAI_API_KEY") == "填入你的_API_Key":
         raise RuntimeError("请复制 .env.example 为 .env 并填写 OPENAI_API_KEY。")
-    return ChatOpenAI(model=os.getenv("OPENAI_CHAT_MODEL", "gpt-4o-mini"), temperature=0)
+    base_url = os.getenv("OPENAI_BASE_URL") or os.getenv("OPENAI_API_BASE", "")
+    headers = None
+    if "opencode.ai/inference/go" in base_url:
+        global _OPENCODE_SESSION_ID
+        _OPENCODE_SESSION_ID = os.getenv("OPENCODE_SESSION_ID") or _OPENCODE_SESSION_ID or uuid.uuid4().hex
+        headers = {
+            "x-opencode-session": _OPENCODE_SESSION_ID,
+            "User-Agent": "langgraph-single-agent-lab/1.0",
+        }
+    return ChatOpenAI(
+        model=os.getenv("OPENAI_CHAT_MODEL", "gpt-4o-mini"),
+        temperature=0,
+        default_headers=headers,
+    )
 
 
 def agent(state: State) -> dict[str, Any]:

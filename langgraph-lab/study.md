@@ -1,5 +1,51 @@
 # LangGraph 实验学习笔记
 
+## 用职责地图阅读 `workflow.py`
+
+先从 StateGraph 看清节点交接和循环，再读单个 Agent 的提示词与状态更新：
+
+```text
+CLI run → requirements_agent → design_agent → coding_agent → testing_agent
+                                                            ├─ 失败且有预算 → coding_agent
+                                                            ├─ 失败且耗尽 → finish_failed → END
+                                                            └─ 通过 → human_review
+                                                                  ├─ revise → coding_agent
+                                                                  └─ approve → finish_approved → END
+```
+
+### 入口、图构建与运行时
+
+阅读顺序：`make_parser()` → `run_workflow()` / `resume_workflow()` / `show_status()` → `build_graph()` → 节点和路由函数。
+
+- CLI 命令负责启动、恢复、查看 checkpoint 状态或输出 Mermaid 图。
+- `WorkflowState` 定义节点共享字段；每个节点只返回局部更新，`events` 用 reducer 累积。
+- `build_graph()` 注册 Agent 节点、固定边、条件边和 RetryPolicy。
+- `open_graph()` 在图运行期间保持 SQLite Checkpointer 打开；`thread_config()` 用 `thread_id` 选择一条持久化执行。
+
+### 按职责阅读节点
+
+| 节点 / 函数 | 负责什么 | 关键 State 输出 |
+| --- | --- | --- |
+| `requirements_agent` | 把自然语言整理为验收条件 | `requirements` |
+| `design_agent` | 提供最小设计和数据流 | `design` |
+| `coding_agent` | 根据要求、设计和反馈生成实现草案 | `implementation`、状态 |
+| `testing_agent` | 对草案做结构化静态审查，并更新返工计数 | `test_report`、`test_passed`、`revision_count` |
+| `human_review` | interrupt 等待人工 approve / revise | 审核决定和反馈 |
+| `route_after_test` / `route_after_review` | 按业务状态选择下一个节点 | 控制流，不做业务生成 |
+| `finish_*` | 记录成功或失败结束状态 | `workflow_status`、事件 |
+
+### 读图时区分异常重试与业务回路
+
+`RetryPolicy` 处理节点抛出的暂时性异常；测试 Agent 返回 `passed=False` 是正常业务结果，由 Conditional Edge 回到编码节点。`human_review` 的 interrupt 是外部暂停点，恢复时用同一 `thread_id` 和 `resume` 命令继续。
+
+### 阅读后的检查点
+
+1. 哪个 State 字段驱动测试后的条件分支？
+2. RetryPolicy 和测试失败回路分别响应什么？
+3. 人工审核如何把决定和反馈交回 State？
+4. Checkpointer 保存什么，为什么恢复时必须使用相同 thread ID？
+5. 本实验的测试节点执行了真实代码吗？
+
 ## 一、最小心智模型
 
 **State + Node + Edge 定义一个可执行工作流。**

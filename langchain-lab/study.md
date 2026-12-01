@@ -1,5 +1,47 @@
 # LangChain 实验学习笔记
 
+## 用职责地图阅读 `lab.py`
+
+先把文件看成一组可独立运行的 LangChain 小实验：CLI 命令选择实验，处理函数展示一个组件或一条组合链。
+
+```text
+命令行 → make_parser() 注册命令 → main() 分发到 run_*()
+                                      ├─ llm / prompt / structured
+                                      ├─ tool
+                                      ├─ retrieve
+                                      └─ rag
+```
+
+### 先从命令入口定位实验
+
+阅读顺序：`make_parser()` → `main()` → 对应 `run_*()` → 其调用的模型、检索或格式化辅助函数。
+
+- `make_parser()` 注册 `llm`、`prompt`、`structured`、`tool`、`retrieve`、`rag`，并绑定各自处理函数。
+- `main()` 解析参数后通过 `args.func(args)` 分发；检索和 RAG 命令还接收问题文本。
+- `load_settings()` 统一读取实验配置；`get_model()` 创建聊天模型；`get_retriever()` 连接复用的 Chroma 集合。
+
+### 命令与数据流
+
+| 命令 | 主要职责 | 关键数据流 / 可观察结果 |
+| --- | --- | --- |
+| `llm` | 展示直接模型调用 | Prompt → `AIMessage`；同时打印消息对象和 `.content` |
+| `prompt` | 展示模板、Runnable 组合和字符串解析 | 输入字典 → Prompt → ChatModel → `StrOutputParser` → 字符串 |
+| `structured` | 展示结构化解析 | Prompt + 格式指令 → 模型文本 → Pydantic 校验对象 |
+| `tool` | 展示工具调用协议 | 模型请求 → 程序匹配并执行工具 → `ToolMessage` → 模型最终回答 |
+| `retrieve` | 单独检查召回 | 问题 → Retriever → `Document` 列表及来源 |
+| `rag` | 组合检索与生成 | 问题 → `documents` → `context` → `answer`；中间字段保留在结果中 |
+
+`bind_tools()` 只让模型看到工具 schema；真正执行发生在 `run_tool()`。`retrieve` 则刻意与 `rag` 分开，便于先确认召回质量，再判断生成环节。
+
+### 阅读后的检查点
+
+1. 哪些命令返回 `AIMessage`，哪些会把它转换成字符串或 Pydantic 对象？
+2. 工具调用请求和工具执行分别由谁负责？
+3. `retrieve` 与 `rag` 的职责边界在哪里？
+4. `rag` 中 `assign` 保留了哪些中间结果？
+
+遇到 LangChain API 时，先沿输入输出类型读数据流；类型能否衔接，决定 Runnable 组合是否成立。
+
 ## 一、把 LangChain 放在技术栈中的位置
 
 LangChain 位于应用代码和模型 / 检索后端之间，提供一组可组合的接口和适配器。它不是 LLM，也不是向量数据库，更不会自动让应用拥有 Agent 能力。

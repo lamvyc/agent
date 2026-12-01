@@ -1,5 +1,54 @@
 # 最小 AI Coding 原型学习笔记
 
+## 用职责地图阅读 `workflow.py`
+
+先从 StateGraph 的节点和路由读出主流程，再回到各节点看模型、文件工具和 Docker 如何产生状态更新或外部副作用。
+
+```text
+CLI run → retrieve_docs → requirements_agent → design_agent → coding_agent
+                                                          ↓
+                                                 pre_apply_review
+                                           revise ↙             ↘ approve
+                                      coding_agent              apply_code
+                                                                    ↓
+                                                             testing_agent
+                                                    fail ↙             ↘ pass
+                                              coding_agent          final_review
+                                                                  ↙         ↘
+                                                            revise          done
+```
+
+### 入口与工作流构建
+
+阅读顺序：`main()` / `run_workflow()` → `build_builder()` → 当前节点函数 → 对应路由函数。
+
+- CLI 的 `run`、`resume`、`status`、`reset-workspace`、`graph` 分别负责启动、恢复、查看、重置和展示工作流。
+- `State` 是跨节点交接的数据；节点返回局部字段更新，`events` 通过 reducer 累积执行轨迹。
+- `build_builder()` 注册节点和边，`open_graph()` 配置 SQLite Checkpointer；`thread_id` 定位可恢复的工作流。
+
+### 节点职责与副作用
+
+| 节点 / 函数 | 读什么 | 写什么或产生什么影响 |
+| --- | --- | --- |
+| `retrieve_docs` | 用户需求、Chroma 集合 | 检索证据并写入 `retrieved_docs` |
+| `requirements_agent` / `design_agent` | 需求、检索上下文 | 结构化验收条件、设计方案 |
+| `coding_agent` | 需求、设计、当前文件、反馈 | `proposed_code`；此时还不改文件 |
+| `pre_apply_review` | 代码草案和验收条件 | interrupt 等待 approve / revise，并保存审核反馈 |
+| `apply_code` | 已批准的草案 | 写入 allowlist 中的 `todo_app.py`，这是文件副作用 |
+| `testing_agent` | 文件和固定测试命令 | Docker 执行结果、退出码和分支判断 |
+| `final_review` | 测试结果及风险信息 | interrupt 等待最终审核 |
+
+重点追踪两个门禁：**写文件前审核**保护真实文件；**测试后审核**确认测试证据和剩余风险。测试失败会回到编码节点，新的草案仍需重新经过写入前审核。
+
+### 阅读后的检查点
+
+1. 哪些 State 字段在 Agent 之间传递？
+2. 代码草案何时从 State 变成真实文件？
+3. 测试失败与 API 异常分别由什么机制处理？
+4. Checkpoint 能恢复什么，已经写入的文件副作用会不会自动撤销？
+
+读此文件时把“状态更新”“控制流路由”“外部副作用”分开标记，工作流的安全边界和恢复行为就会清楚。
+
 ## 一、完整数据流
 
 ```text

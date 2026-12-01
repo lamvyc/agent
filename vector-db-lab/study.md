@@ -1,5 +1,46 @@
 # 向量数据库手动操作学习笔记
 
+## 用职责地图阅读 `db_lab.py`
+
+这个 CLI 把向量库的生命周期操作拆成独立命令。先追一条数据从文本到记录、再从问题到搜索结果的路径：
+
+```text
+命令行 → make_parser() → 命令处理函数
+                          ├─ 写：文本 → embed_texts → 校验 → add / upsert / update
+                          ├─ 查：问题 → embed_texts → query / filter → print_records
+                          └─ 管理：inspect / get / delete / reset
+```
+
+### 从命令路由到数据库操作
+
+阅读顺序：`make_parser()` → `main()` → 目标处理函数 → embedding / 维度校验 / Chroma 辅助函数。
+
+- `load_settings()`、`get_openai_client()`、`get_db_client()`、`get_collection()` 分别准备配置、API 客户端和目标集合。
+- `embed_texts()` 负责文本向量化；`validate_dimensions()` 和 `check_record_lengths()` 在写库或查询前检查数据形状及列表对应关系。
+- `insert_records()`、`upsert_record()`、`update_record()` 体现不同写入语义。
+- `search()` 共用向量检索逻辑；`query_records()` 和 `filter_records()` 传入不同检索条件。
+- `get_record()` 按 ID 读取，不做相似度排序；`delete_records()` 和 `reset_collection()` 执行删除；`inspect_collection()` 观察集合状态。
+
+### 命令职责地图
+
+| 命令类型 | 输入 | 关键步骤 | 结果 / 副作用 |
+| --- | --- | --- | --- |
+| `insert` / `upsert` | ID、文本、metadata | Embedding → 维度和长度校验 → 写入 | 新增或按稳定 ID 幂等同步记录 |
+| `query` / `filter` | 问题、Top-K、可选 where | 问题 Embedding → Chroma Query | 命中记录和 distance |
+| `update` | 已有 ID、正文或 metadata | 必要时重新生成向量 → 更新 | 同步正文与向量，避免记录失配 |
+| `get` / `inspect` | ID 或无参数 | 读取记录或集合概况 | 不做语义排序，便于核对数据 |
+| `delete` / `reset` | ID 或整个集合 | 删除记录或集合 | 破坏性数据变更 |
+
+阅读写操作时确认正文和 embedding 是否一起更新；阅读检索时确认 `where` 限定候选范围，Top-K 仅控制返回数量。
+
+### 阅读后的检查点
+
+1. 本次文本由谁转成向量，Chroma 负责什么？
+2. 维度检查发生在数据库调用之前有什么好处？
+3. `add`、`upsert`、`update` 对相同 ID 分别意味着什么？
+4. `query`、`get`、`inspect` 的读取语义如何区别？
+5. 删除记录为什么不会重置 collection 的向量维度？
+
 ## 一、从一次 Search 看系统边界
 
 这次实验把原先容易被封装隐藏的链路拆开：
